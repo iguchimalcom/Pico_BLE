@@ -1,0 +1,11 @@
+# Python のバイトコードキャッシュ (CPython でスクリプトを検証した際に生成される)
+__pycache__/
+*.py[cod]
+
+# MicroPython のプリコンパイル済みバイトコード
+*.mpy
+
+# エディタ / OS が生成するファイル
+.vscode/
+.idea/
+.DS_Store
