@@ -5,10 +5,12 @@
 
 * 接続中はオンボード LED を点灯させる
 * 1 秒ごとにカウンタ文字列 ("0_", "1_", ...) を Notify で送信する
-* セントラルから書き込まれたデータを受信してコンソールへ表示する
+* セントラルから書き込まれたデータを受信してコンソールと OLED の両方へ表示する
 
 という動作を行う。実行には BLE 対応の MicroPython ファームウェア
-(Pico W / Pico 2 W) と、同じディレクトリに置いた ble_advertising.py が必要。
+(Pico W / Pico 2 W) と、同じディレクトリに置いた ble_advertising.py、
+Pico の lib/ に導入済みの ssd1306.py ドライバ (SDA=GP4 / SCL=GP5 で接続した
+SSD1306 OLED 用) が必要。
 """
 
 import bluetooth
@@ -55,6 +57,10 @@ _UART_SERVICE = (
     (_UART_TX, _UART_RX),
 )
 
+# RX の受信バッファサイズ。既定 (実質 20 バイト前後) のままだと OLED に表示する
+# ようなある程度の長さのテキストが途中で切り詰められてしまうため拡張する。
+_RX_BUFFER_SIZE = const(200)
+
 
 class BLESimplePeripheral:
     """NUS 互換のシンプルな BLE ペリフェラル。
@@ -75,6 +81,7 @@ class BLESimplePeripheral:
         # 登録したキャラクタリスティックのハンドル (値の読み書きに使う ID) を受け取る。
         # 戻り値はサービスごとのタプルの入れ子なので、((tx, rx),) の形で分解する。
         ((self._handle_tx, self._handle_rx),) = self._ble.gatts_register_services((_UART_SERVICE,))
+        self._ble.gatts_set_buffer(self._handle_rx, _RX_BUFFER_SIZE)
         self._connections = set()       # 現在接続中のセントラルのコネクションハンドル
         self._write_callback = None     # 受信時に呼び出すユーザ定義コールバック
         self._payload = advertising_payload(name=name, services=[_UART_UUID])
@@ -136,12 +143,16 @@ class BLESimplePeripheral:
 
 def demo():
     """接続待ち受け → LED 点灯 → カウンタ送信、を繰り返すデモループ。"""
+    from oled_display import OLEDDisplay  # 遅延インポート (未使用時に読み込まないため)
+
     ble = bluetooth.BLE()
     p = BLESimplePeripheral(ble)
+    oled = OLEDDisplay()
 
     def on_rx(v):
-        """セントラルから受信したデータをそのままコンソールへ表示する。"""
+        """セントラルから受信したデータをコンソールと OLED の両方へ表示する。"""
         print("RX", v)
+        oled.show_text(v)
 
     p.on_write(on_rx)
 

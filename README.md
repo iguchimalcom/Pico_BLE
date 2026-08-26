@@ -9,7 +9,8 @@ Nordic UART Service (NUS) 互換のサービスを公開し、スマートフォ
 1. 起動すると `mpy-uart` という名前でアドバタイジングを開始します。
 2. セントラル (スマホの BLE ターミナルアプリなど) が接続すると、オンボード LED が点灯します。
 3. 接続中は 1 秒ごとにカウンタ文字列 (`0_`, `1_`, `2_` …) を Notify で送信します。
-4. セントラルから書き込まれたデータは、シリアルコンソールに `RX b'...'` として表示されます。
+4. セントラルから書き込まれたデータは、シリアルコンソールに `RX b'...'` として表示されるほか、
+   I2C 接続した SSD1306 OLED ディスプレイにも表示されます。
 5. 切断されると LED が消灯し、自動的にアドバタイジングを再開して次の接続を待ちます。
 
 ## 必要なもの
@@ -18,8 +19,19 @@ Nordic UART Service (NUS) 互換のサービスを公開し、スマートフォ
 | --- | --- |
 | ハードウェア | Raspberry Pi Pico W / Pico 2 W (BLE 非搭載の無印 Pico では動きません) |
 | ファームウェア | BLE 対応の MicroPython (Pico W 用の公式 `.uf2`) |
+| ディスプレイ | SSD1306 搭載の I2C OLED モジュール (128x64。128x32 なら `oled_display.py` の `HEIGHT` を変更) |
+| ドライバ | `ssd1306.py` (Pico の `lib/` に導入済みであること。本リポジトリには含めていません) |
 | ツール | Thonny、`mpremote`、`rshell` など MicroPython へファイルを転送できるもの |
 | セントラル側 | nRF Connect for Mobile、Serial Bluetooth Terminal などの BLE アプリ |
+
+### OLED の配線
+
+| OLED 側 | Pico 側 | 備考 |
+| --- | --- | --- |
+| SDA | GP4 | I2C0 の SDA |
+| SCL | GP5 | I2C0 の SCL |
+| VCC | 3V3 | |
+| GND | GND | |
 
 ## ファイル構成
 
@@ -28,6 +40,7 @@ Nordic UART Service (NUS) 互換のサービスを公開し、スマートフォ
 | `main.py` | 電源投入時に自動実行されるエントリポイント。実装は持たず、起動するアプリをディスパッチテーブルから選んで呼び出すだけの薄い層です。 |
 | `led_peripheral.py` | ペリフェラル本体。`BLESimplePeripheral` クラスと `demo()` を提供します。 |
 | `ble_advertising.py` | アドバタイジングペイロードの組み立て／解析ユーティリティ。MicroPython 公式サンプル由来。 |
+| `oled_display.py` | 受信テキストを OLED へ表示するラッパー。I2C 初期化と折り返し表示を担当します。 |
 
 `main.py` はディスパッチャに徹しているため、アプリの実装を変更するときに触るのは
 `led_peripheral.py` などの実装モジュール側だけです。
@@ -73,19 +86,24 @@ _DISPATCH = {
 ## 使い方
 
 1. Pico W に BLE 対応の MicroPython ファームウェアを書き込みます。
-2. `ble_advertising.py` / `led_peripheral.py` / `main.py` を Pico のルートディレクトリへ転送します。
+2. SSD1306 OLED を「OLED の配線」のとおりに接続し、`ssd1306.py` ドライバを
+   あらかじめ Pico の `lib/` に転送しておきます (`mpremote mkdir lib` してから
+   `mpremote cp ssd1306.py :lib/` など)。
+3. `ble_advertising.py` / `led_peripheral.py` / `oled_display.py` / `main.py` を
+   Pico のルートディレクトリへ転送します。
 
    ```sh
    mpremote cp ble_advertising.py :
    mpremote cp led_peripheral.py :
+   mpremote cp oled_display.py :
    mpremote cp main.py :
    ```
 
-3. Pico をリセット (または USB を挿し直し) すると `main.py` が自動実行され、
+4. Pico をリセット (または USB を挿し直し) すると `main.py` が自動実行され、
    コンソールに `Starting app: led_peripheral` に続いて `Starting advertising` と表示されます。
-4. スマホの BLE アプリでスキャンし、`mpy-uart` に接続します。
-5. LED が点灯し、TX キャラクタリスティックの Notify を有効にするとカウンタ文字列が届きます。
-   RX キャラクタリスティックへ書き込むと、Pico 側のコンソールに受信内容が表示されます。
+5. スマホの BLE アプリでスキャンし、`mpy-uart` に接続します。
+6. LED が点灯し、TX キャラクタリスティックの Notify を有効にするとカウンタ文字列が届きます。
+   RX キャラクタリスティックへ書き込むと、Pico 側のコンソールと OLED の両方に受信内容が表示されます。
 
 ## BLE サービス仕様 (Nordic UART Service 互換)
 
@@ -109,6 +127,8 @@ TX / RX の向きは **ペリフェラル (Pico) から見た向き**です。
   MTU − 3 バイト (既定では 20 バイト) までなので、長いデータは分割してください。
 - **受信時の処理を変える:** `demo()` 内の `on_rx(v)` を書き換えるか、`p.on_write(自作の関数)` を
   呼び出して差し替えます。
+- **OLED の画面サイズを変える:** `oled_display.py` の `WIDTH` / `HEIGHT` を書き換えます。
+  1 行あたりの文字数と最大表示行数はこの値から自動的に計算されます。
 
 ## 既知の問題
 
