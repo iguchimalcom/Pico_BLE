@@ -25,27 +25,64 @@ Nordic UART Service (NUS) 互換のサービスを公開し、スマートフォ
 
 | ファイル | 役割 |
 | --- | --- |
-| `main.py` | Pico の電源投入時に自動実行されるエントリポイント。 |
-| `led_peripheral.py` | ペリフェラル本体。`main.py` と**同一内容**です (下記の注意を参照)。 |
+| `main.py` | 電源投入時に自動実行されるエントリポイント。実装は持たず、起動するアプリをディスパッチテーブルから選んで呼び出すだけの薄い層です。 |
+| `led_peripheral.py` | ペリフェラル本体。`BLESimplePeripheral` クラスと `demo()` を提供します。 |
 | `ble_advertising.py` | アドバタイジングペイロードの組み立て／解析ユーティリティ。MicroPython 公式サンプル由来。 |
 
-> **注意:** `main.py` と `led_peripheral.py` は現状まったく同じ内容です。
-> `main.py` は「電源を入れるだけで自動実行される」ため、`led_peripheral.py` は
-> Thonny などから手動実行したり内容を確認したりするためのコピーとして残しています。
-> 実装を変更する際は **両方のファイルを同じ内容に保ってください**。
+`main.py` はディスパッチャに徹しているため、アプリの実装を変更するときに触るのは
+`led_peripheral.py` などの実装モジュール側だけです。
+
+### 起動するアプリを切り替える
+
+`main.py` 冒頭の `APP` を、`_DISPATCH` に登録されているキーへ書き換えるだけです。
+
+```python
+APP = "led_peripheral"   # ← ここだけ変える
+```
+
+| キー | 起動する内容 |
+| --- | --- |
+| `led_peripheral` | BLE ペリフェラル本体。接続待ち受け → LED 点灯 → カウンタ送信の常駐ループ (既定)。 |
+| `advertising_check` | アドバタイジングペイロードの組み立て／解析の確認。BLE ハードウェアを使わず、すぐ終了します。 |
+
+未登録の名前を指定した場合は、利用可能なキーを並べた `ValueError` がコンソールに出ます。
+
+### アプリを追加する
+
+1. 実装を別モジュール (例: `my_app.py`) として用意する
+2. そのモジュールを起動する関数を `main.py` に定義する
+3. `_DISPATCH` にキーと関数の組を追加する
+
+```python
+def _run_my_app():
+    import my_app          # 遅延インポート
+
+    my_app.main()
+
+
+_DISPATCH = {
+    "led_peripheral": _run_led_peripheral,
+    "advertising_check": _run_advertising_check,
+    "my_app": _run_my_app,
+}
+```
+
+各起動関数の中で `import` しているのは、選ばれなかったアプリのモジュールを
+読み込まずに済ませ、RAM の少ない Pico でメモリを節約するためです。
 
 ## 使い方
 
 1. Pico W に BLE 対応の MicroPython ファームウェアを書き込みます。
-2. `ble_advertising.py` と `main.py` を Pico のルートディレクトリへ転送します。
+2. `ble_advertising.py` / `led_peripheral.py` / `main.py` を Pico のルートディレクトリへ転送します。
 
    ```sh
    mpremote cp ble_advertising.py :
+   mpremote cp led_peripheral.py :
    mpremote cp main.py :
    ```
 
 3. Pico をリセット (または USB を挿し直し) すると `main.py` が自動実行され、
-   コンソールに `Starting advertising` と表示されます。
+   コンソールに `Starting app: led_peripheral` に続いて `Starting advertising` と表示されます。
 4. スマホの BLE アプリでスキャンし、`mpy-uart` に接続します。
 5. LED が点灯し、TX キャラクタリスティックの Notify を有効にするとカウンタ文字列が届きます。
    RX キャラクタリスティックへ書き込むと、Pico 側のコンソールに受信内容が表示されます。
